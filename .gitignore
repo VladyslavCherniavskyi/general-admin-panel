@@ -48,4 +48,4 @@ coverage
 Dockerfile
 docker-compose.yml
 .dockerignore
-.gitignore
+

@@ -2,6 +2,12 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { getSession, SESSION_COOKIE } from "./core/auth.server";
+import { validateEnvOnStartup } from "./core/env.server";
+
+// Помилки конфігурації (ADMIN_*, PROJECTS, PROJECT_*) видно в логах одразу при старті.
+// Значення змінних не логуються.
+validateEnvOnStartup();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -54,6 +60,17 @@ async function proxyToBackend(request: Request, url: URL): Promise<Response> {
 
   const headers = new Headers(request.headers);
   for (const h of HOP_BY_HOP) headers.delete(h);
+  // Cookie сесії адмінки бекенду не передаємо.
+  const cookie = headers.get("cookie");
+  if (cookie) {
+    const rest = cookie
+      .split(";")
+      .filter((part) => part.split("=")[0]?.trim() !== SESSION_COOKIE)
+      .join(";")
+      .trim();
+    if (rest) headers.set("cookie", rest);
+    else headers.delete("cookie");
+  }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   try {
@@ -81,6 +98,13 @@ export default {
       return new Response("ok", { status: 200 });
     }
     if (url.pathname.startsWith("/api/")) {
+      // Без входу доступні лише /login і /health — проксі теж лише з сесією.
+      if (!getSession(request)) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
       return proxyToBackend(request, url);
     }
 
