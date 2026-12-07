@@ -17,13 +17,40 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
+// Без сесії доступні лише /login (сторінка і POST форми) та /health
+// (обробляється раніше, у src/server.ts). Решта сторінок — редірект на /login,
+// server functions — 401.
+const PUBLIC_PATHS = new Set(["/login"]);
+
+const authMiddleware = createMiddleware().server(
+  async ({ request, pathname, handlerType, next }) => {
+    if (handlerType === "router" && PUBLIC_PATHS.has(pathname.replace(/\/+$/, "") || "/")) {
+      return next();
+    }
+
+    const { getSession } = await import("./core/auth.server");
+    if (getSession(request)) return next();
+
+    if (handlerType === "serverFn" || request.method !== "GET") {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    const url = new URL(request.url);
+    const back = url.pathname + url.search;
+    const target = back === "/" ? "/login" : `/login?redirect=${encodeURIComponent(back)}`;
+    return new Response(null, { status: 302, headers: { location: target } });
+  },
+);
+
 // Start installs this automatically when src/start.ts is absent; defining the
 // file opts out, so re-add it explicitly to keep server functions protected
-// from cross-site requests.
+// from cross-site requests. Також перевіряємо POST-форми (/login, /logout).
 const csrfMiddleware = createCsrfMiddleware({
-  filter: (ctx) => ctx.handlerType === "serverFn",
+  filter: (ctx) => ctx.handlerType === "serverFn" || ctx.request.method === "POST",
 });
 
 export const startInstance = createStart(() => ({
-  requestMiddleware: [errorMiddleware, csrfMiddleware],
+  requestMiddleware: [errorMiddleware, csrfMiddleware, authMiddleware],
 }));
