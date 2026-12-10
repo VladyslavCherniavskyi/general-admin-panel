@@ -3,11 +3,11 @@
 import { randomUUID } from "node:crypto";
 
 import { getCustomers } from "./customers.server";
-import { getProjectsConfig } from "./env.server";
 import { toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import { matchesAudience } from "./audience";
 import type { Broadcast, BroadcastAudience, BroadcastMessage } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 /** Час на відправку в одному проєкті. */
 const SEND_TIMEOUT_MS = 120_000;
@@ -32,7 +32,7 @@ export async function sendBroadcast(
     recipients.set(c.projectId, [...(recipients.get(c.projectId) ?? []), c.id]);
   }
 
-  const configs = getProjectsConfig().flatMap((p) => (p.ok ? [p.config] : []));
+  const configs = getVisibleProjectsConfig().flatMap((p) => (p.ok ? [p.config] : []));
   const broadcast: Broadcast = {
     id: randomUUID(),
     createdAt: new Date().toISOString(),

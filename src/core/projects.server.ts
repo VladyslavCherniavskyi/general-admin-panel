@@ -1,7 +1,8 @@
-import { getProjectsConfig, type ProjectConfigResult } from "./env.server";
+import type { ProjectConfigResult } from "./env.server";
 import { toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import type { ProjectStatus } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 /** URL для показу в браузері: без логіна/пароля в userinfo, query і hash. */
 function displayUrl(url: string | null): string | null {
@@ -52,7 +53,7 @@ async function checkProject(project: ProjectConfigResult): Promise<ProjectStatus
 
 /** Пінгує всі проєкти паралельно; помилка одного не впливає на інші. */
 export async function getProjectStatuses(): Promise<ProjectStatus[]> {
-  const projects = getProjectsConfig();
+  const projects = getVisibleProjectsConfig();
   const results = await Promise.allSettled(projects.map(checkProject));
   return results.map((result, i) => {
     if (result.status === "fulfilled") return result.value;

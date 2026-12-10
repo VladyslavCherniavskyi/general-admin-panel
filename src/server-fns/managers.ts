@@ -2,9 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireAuth } from "@/core/auth-middleware";
-import { MANAGER_SECTIONS, type Manager } from "@/core/managers";
-
-const sectionIds = MANAGER_SECTIONS.map((s) => s.id) as [string, ...string[]];
+import type { Manager } from "@/core/managers";
 
 const addInput = z.object({
   name: z.string().trim().min(1, "Введіть імʼя").max(100),
@@ -12,10 +10,7 @@ const addInput = z.object({
     .string()
     .trim()
     .regex(/^[a-zA-Z0-9._-]{3,32}$/, "Логін: 3–32 символи, латиниця, цифри, . _ -"),
-  sections: z
-    .array(z.enum(sectionIds))
-    .min(1, "Виберіть хоча б один розділ")
-    .max(MANAGER_SECTIONS.length),
+  projectId: z.string().min(1, "Виберіть проєкт").max(100),
 });
 
 export const getManagers = createServerFn({ method: "GET" })
@@ -30,7 +25,7 @@ export const addManager = createServerFn({ method: "POST" })
   .inputValidator(addInput)
   .handler(async ({ data }) => {
     const { addManager: add } = await import("@/core/managers.server");
-    return add(data as Parameters<typeof add>[0]);
+    return add(data);
   });
 
 export const removeManager = createServerFn({ method: "POST" })

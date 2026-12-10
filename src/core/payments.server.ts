@@ -2,7 +2,6 @@
 // збираються із замовлень: стан оплати визначає група статусу замовлення.
 // Лише сервер — адаптери викликаються з ключами з env.
 import type { ProjectConfig } from "./env.server";
-import { getProjectsConfig } from "./env.server";
 import { toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import {
@@ -13,6 +12,7 @@ import {
   type PaymentsResult,
   type StatusGroup,
 } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 const PAGE_SIZE = 100;
 /** Скільки замовлень максимум переглядаємо в одному проєкті. */
@@ -62,7 +62,7 @@ async function paymentsOf(config: ProjectConfig) {
 }
 
 export async function getPayments(): Promise<PaymentsResult> {
-  const all = getProjectsConfig();
+  const all = getVisibleProjectsConfig();
   const result: PaymentsResult = { items: [], unavailable: [], partial: [] };
   for (const p of all) {
     if (!p.ok) result.unavailable.push({ projectId: p.id, name: p.name, error: p.error });

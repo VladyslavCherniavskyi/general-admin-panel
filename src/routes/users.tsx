@@ -1,31 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  AlertTriangle,
-  ArrowDownWideNarrow,
-  ChevronRight,
-  Repeat,
-  RefreshCw,
-  Search,
-  ShoppingBag,
-  Users,
-  X,
-} from "lucide-react";
+import { AlertTriangle, ChevronRight, Repeat, Search, ShoppingBag, Users, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { z } from "zod";
 
 import { AdminLayout } from "@/components/AdminLayout";
 import { MetricTile } from "@/components/dashboard/MetricTile";
 import { MultiSelect } from "@/components/orders/MultiSelect";
+import { BalanceDialog } from "@/components/users/BalanceDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -36,17 +20,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { NO_ORDERS, type OrdersProjectMeta, type ProjectCustomer } from "@/core/types";
-import { formatDateTime, formatMoney, formatNumber, formatTime } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { customersQuery, ordersMetaQuery } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-
-const SORTS = {
-  registered: "Дата реєстрації",
-  recent: "Останнє замовлення",
-  orders: "Кількість замовлень",
-  spent: "Сума покупок",
-} as const;
-type Sort = keyof typeof SORTS;
 
 const listParam = z
   .preprocess((v) => (typeof v === "string" ? [v] : v), z.array(z.string().max(100)).max(50))
@@ -56,18 +32,13 @@ const listParam = z
 const searchSchema = z.object({
   /** Що замовляв: id продуктів і/або NO_ORDERS. */
   products: listParam,
-  projects: z
-    .preprocess((v) => (typeof v === "string" ? [v] : v), z.array(z.string().max(100)).max(50))
-    .optional()
-    .catch(undefined),
   q: z.string().max(200).optional().catch(undefined),
-  sort: z.enum(["registered", "recent", "orders", "spent"]).optional().catch(undefined),
 });
 type UsersSearch = z.infer<typeof searchSchema>;
 
 export const Route = createFileRoute("/users")({
   validateSearch: (search) => searchSchema.parse(search),
-  head: () => ({ meta: [{ title: "Користувачі — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Користувачі" }] }),
   component: UsersPage,
 });
 
@@ -78,12 +49,9 @@ function matches(c: ProjectCustomer, q: string) {
   return haystack.includes(q);
 }
 
-const comparators: Record<Sort, (a: ProjectCustomer, b: ProjectCustomer) => number> = {
-  registered: (a, b) => (b.registeredAt ?? "").localeCompare(a.registeredAt ?? ""),
-  recent: (a, b) => (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? ""),
-  orders: (a, b) => b.orders - a.orders || (b.lastOrderAt ?? "").localeCompare(a.lastOrderAt ?? ""),
-  spent: (a, b) => (b.spent ?? -1) - (a.spent ?? -1) || b.orders - a.orders,
-};
+/** Нові клієнти зверху (за датою реєстрації). */
+const byRegistered = (a: ProjectCustomer, b: ProjectCustomer) =>
+  (b.registeredAt ?? "").localeCompare(a.registeredAt ?? "");
 
 function UsersPage() {
   const search = Route.useSearch();
@@ -91,7 +59,9 @@ function UsersPage() {
   const setSearch = (patch: Partial<UsersSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
-  const { data, error, refetch, isFetching, dataUpdatedAt } = useQuery(customersQuery);
+  const { data, error } = useQuery(customersQuery);
+  // Клієнт, чий баланс відкрито у вікні.
+  const [balanceFor, setBalanceFor] = useState<ProjectCustomer | null>(null);
   const meta = useQuery(ordersMetaQuery);
   const projectById = useMemo(() => new Map((meta.data ?? []).map((p) => [p.id, p])), [meta.data]);
 
@@ -111,12 +81,10 @@ function UsersPage() {
     return () => clearTimeout(timer);
   }, [query, search.q, navigate]);
 
-  const sort: Sort = search.sort ?? "registered";
   const filtered = useMemo(() => {
     const q = search.q?.trim().toLowerCase();
     return (
       (data?.items ?? [])
-        .filter((c) => !search.projects?.length || search.projects.includes(c.projectId))
         // Хоча б один із вибраних продуктів (або «нічого не замовляв»).
         .filter(
           (c) =>
@@ -126,12 +94,12 @@ function UsersPage() {
             ),
         )
         .filter((c) => !q || matches(c, q))
-        .sort(comparators[sort])
+        .sort(byRegistered)
     );
-  }, [data, search.projects, search.products, search.q, sort]);
+  }, [data, search.products, search.q]);
 
   const [shown, setShown] = useState(PAGE);
-  useEffect(() => setShown(PAGE), [search.projects, search.products, search.q, sort]);
+  useEffect(() => setShown(PAGE), [search.products, search.q]);
 
   // Продукти всіх проєктів (однаковий id — той самий продукт) + «нічого не замовляв».
   const productOptions = useMemo(() => {
@@ -153,21 +121,7 @@ function UsersPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Користувачі</h2>
-            {dataUpdatedAt ? (
-              <p className="mt-1 text-sm text-muted-foreground">
-                Оновлено о {formatTime(dataUpdatedAt)}
-              </p>
-            ) : null}
           </div>
-          <Button
-            variant="outline"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="bg-card"
-          >
-            <RefreshCw className={cn(isFetching && "animate-spin")} />
-            Оновити
-          </Button>
         </div>
 
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -213,35 +167,11 @@ function UsersPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <MultiSelect
-              label="Проєкт"
-              options={(meta.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
-              value={search.projects ?? []}
-              onChange={(v) => setSearch({ projects: v.length ? v : undefined })}
-            />
-            <MultiSelect
               label="Що замовляв"
               options={productOptions}
               value={search.products ?? []}
               onChange={(v) => setSearch({ products: v.length ? v : undefined })}
             />
-            <Select
-              value={sort}
-              onValueChange={(v) =>
-                setSearch({ sort: v === "registered" ? undefined : (v as Sort) })
-              }
-            >
-              <SelectTrigger className="h-9 w-auto gap-2 bg-card text-sm">
-                <ArrowDownWideNarrow className="size-3.5 text-muted-foreground" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(SORTS).map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
         </div>
 
@@ -267,9 +197,7 @@ function UsersPage() {
             </div>
           ) : filtered.length === 0 ? (
             <p className="px-6 py-14 text-center text-sm text-muted-foreground">
-              {search.q || search.projects?.length || search.products?.length
-                ? "Нікого не знайдено"
-                : "Клієнтів поки немає"}
+              {search.q || search.products?.length ? "Нікого не знайдено" : "Клієнтів поки немає"}
             </p>
           ) : (
             <>
@@ -280,22 +208,37 @@ function UsersPage() {
                     key={`${c.projectId}:${c.id}`}
                     customer={c}
                     project={projectById.get(c.projectId)}
+                    onBalance={setBalanceFor}
                   />
                 ))}
               </ul>
               <div className="hidden overflow-x-auto md:block">
-                <Table className="min-w-[860px]">
+                {/* Фіксована ширина колонок: таблиця не «стрибає» при фільтрах і сортуванні. */}
+                <Table className="min-w-[900px] table-fixed">
+                  <colgroup>
+                    <col className="w-12" />
+                    <col className="w-24" />
+                    <col />
+                    <col className="w-32" />
+                    <col className="w-32" />
+                    <col className="w-20" />
+                    <col className="w-24" />
+                    <col className="w-20" />
+                    <col className="w-32" />
+                    <col className="w-8" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow className="bg-muted/40 hover:bg-muted/40">
-                      <TableHead className="w-12 pl-4 text-right">№</TableHead>
+                      <TableHead className="pl-4 text-right">№</TableHead>
                       <TableHead>Telegram ID</TableHead>
                       <TableHead>Імʼя</TableHead>
                       <TableHead>Зареєструвався</TableHead>
                       <TableHead>Що замовляв</TableHead>
                       <TableHead className="text-right">Замовлень</TableHead>
                       <TableHead className="text-right">Сума покупок</TableHead>
+                      <TableHead className="text-right">Баланс</TableHead>
                       <TableHead>Останнє замовлення</TableHead>
-                      <TableHead className="w-8 pr-4" />
+                      <TableHead className="pr-4" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -305,6 +248,7 @@ function UsersPage() {
                         index={i + 1}
                         customer={c}
                         project={projectById.get(c.projectId)}
+                        onBalance={setBalanceFor}
                       />
                     ))}
                   </TableBody>
@@ -332,6 +276,11 @@ function UsersPage() {
           </div>
         ) : null}
       </div>
+      <BalanceDialog
+        customer={balanceFor}
+        projectName={balanceFor ? projectById.get(balanceFor.projectId)?.name : undefined}
+        onClose={() => setBalanceFor(null)}
+      />
     </AdminLayout>
   );
 }
@@ -341,11 +290,13 @@ function CustomerRow({
   customer: c,
   index,
   project,
+  onBalance,
 }: {
   customer: ProjectCustomer;
   /** Порядковий номер у поточному списку (з урахуванням фільтрів і сортування). */
   index: number;
   project: OrdersProjectMeta | undefined;
+  onBalance: (c: ProjectCustomer) => void;
 }) {
   const name = c.name ?? (c.username ? `@${c.username}` : c.id);
   const initials =
@@ -364,7 +315,7 @@ function CustomerRow({
       <TableCell className="pl-4 text-right text-xs text-muted-foreground tabular-nums">
         {index}
       </TableCell>
-      <TableCell className="font-mono text-xs text-muted-foreground">{c.id}</TableCell>
+      <TableCell className="truncate font-mono text-xs text-muted-foreground">{c.id}</TableCell>
       <TableCell>
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
@@ -376,15 +327,18 @@ function CustomerRow({
               <Link
                 to="/orders"
                 search={ordersSearch}
-                className="block max-w-48 truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
+                title={name}
+                className="block truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
               >
                 {name}
               </Link>
             ) : (
-              <div className="max-w-48 truncate font-medium">{name}</div>
+              <div className="truncate font-medium" title={name}>
+                {name}
+              </div>
             )}
             {c.username && c.name ? (
-              <div className="max-w-48 truncate text-xs text-sky-700">@{c.username}</div>
+              <div className="truncate text-xs text-sky-700">@{c.username}</div>
             ) : null}
           </div>
         </div>
@@ -413,6 +367,20 @@ function CustomerRow({
       <TableCell className="text-right whitespace-nowrap tabular-nums">
         {c.orders > 0 ? formatMoney(c.spent, c.currency) : "—"}
       </TableCell>
+      <TableCell className="text-right">
+        {c.balance === undefined ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          // Над розтягнутим посиланням рядка — щоб клік відкривав баланс, а не замовлення.
+          <button
+            type="button"
+            onClick={() => onBalance(c)}
+            className="relative z-10 inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium tabular-nums text-amber-800 ring-1 ring-amber-200 transition-colors ring-inset hover:bg-amber-50"
+          >
+            {formatNumber(c.balance)}
+          </button>
+        )}
+      </TableCell>
       <TableCell className="whitespace-nowrap text-muted-foreground">
         {c.lastOrderAt ? formatDateTime(c.lastOrderAt) : "—"}
       </TableCell>
@@ -429,9 +397,11 @@ function CustomerRow({
 function CustomerCard({
   customer: c,
   project,
+  onBalance,
 }: {
   customer: ProjectCustomer;
   project: OrdersProjectMeta | undefined;
+  onBalance: (c: ProjectCustomer) => void;
 }) {
   const name = c.name ?? (c.username ? `@${c.username}` : c.id);
   const initials =
@@ -485,6 +455,15 @@ function CustomerCard({
             <span className="text-xs text-muted-foreground">Ще нічого не замовляв</span>
           )}
         </div>
+        {c.balance !== undefined ? (
+          <button
+            type="button"
+            onClick={() => onBalance(c)}
+            className="relative z-10 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium tabular-nums text-amber-800 ring-1 ring-amber-200 ring-inset hover:bg-amber-50"
+          >
+            {formatNumber(c.balance)}
+          </button>
+        ) : null}
         <div className="text-xs text-muted-foreground">
           {project?.name ?? c.projectId}
           {c.lastOrderAt ? ` · останнє замовлення ${formatDateTime(c.lastOrderAt)}` : null}

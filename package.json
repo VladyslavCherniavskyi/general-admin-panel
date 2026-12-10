@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "set-admin": "node scripts/set-admin.mjs"
+    "set-admin": "node scripts/set-admin.mjs",
+    "project-token": "node scripts/project-token.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1"

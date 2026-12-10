@@ -78,3 +78,18 @@ export function formatTime(ms: number): string {
     timeZone: TIME_ZONE,
   });
 }
+
+/** «1 генерація», «3 генерації», «15 генерацій». */
+export function formatGenerations(value: number): string {
+  const n = Math.abs(value) % 100;
+  const last = n % 10;
+  const word =
+    n >= 11 && n <= 14
+      ? "генерацій"
+      : last === 1
+        ? "генерація"
+        : last >= 2 && last <= 4
+          ? "генерації"
+          : "генерацій";
+  return `${formatNumber(value)} ${word}`;
+}

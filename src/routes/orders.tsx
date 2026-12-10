@@ -1,11 +1,19 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, Filter, Loader2, PackageOpen, RefreshCw, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  Loader2,
+  PackageOpen,
+  Search,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { AdminLayout } from "@/components/AdminLayout";
-import { DateRangeFilter } from "@/components/orders/DateRangeFilter";
-import { MultiSelect, type Option } from "@/components/orders/MultiSelect";
+import { MultiSelect } from "@/components/orders/MultiSelect";
 import { OrderPanel } from "@/components/orders/OrderPanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +34,7 @@ import {
   type OrdersProjectMeta,
   type StatusGroup,
 } from "@/core/types";
-import { formatDateTime, formatMoney, formatNumber, formatTime } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { PRODUCT_TYPES } from "@/lib/nav";
 import { orderKey } from "@/lib/order-key";
 import {
@@ -35,13 +43,13 @@ import {
   ordersSearchSchema,
   type OrdersSearch,
 } from "@/lib/orders-search";
-import { ordersMetaQuery, ordersQuery } from "@/lib/queries";
+import { ORDERS_PAGE_SIZE, ordersMetaQuery, ordersQuery } from "@/lib/queries";
 import { STATUS_GROUP_STYLE } from "@/lib/status-groups";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/orders")({
   validateSearch: (search) => cleanSearch(ordersSearchSchema.parse(search)),
-  head: () => ({ meta: [{ title: "Замовлення — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Замовлення" }] }),
   component: OrdersPage,
 });
 
@@ -70,7 +78,25 @@ function OrdersPage() {
   const projects = useMemo(() => meta.data ?? [], [meta.data]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const pages = orders.data?.pages ?? [];
-  const items = pages.flatMap((p) => p.items);
+
+  // Пагінація по ORDERS_PAGE_SIZE рядків. API проєктів віддає дані курсором, тож сторінки
+  // довантажуються по черзі; при зміні фільтрів — знову перша сторінка.
+  const filtersKey = JSON.stringify(filters);
+  const [pageState, setPageState] = useState({ key: filtersKey, index: 0 });
+  const pageIndex = Math.min(
+    pageState.key === filtersKey ? pageState.index : 0,
+    Math.max(pages.length - 1, 0),
+  );
+  const setPage = (index: number) => setPageState({ key: filtersKey, index });
+  const items = pages[pageIndex]?.items ?? [];
+  const hasNext = pageIndex + 1 < pages.length || Boolean(orders.hasNextPage);
+  const goNext = async () => {
+    if (pageIndex + 1 >= pages.length) {
+      const result = await orders.fetchNextPage();
+      if ((result.data?.pages.length ?? 0) <= pageIndex + 1) return;
+    }
+    setPage(pageIndex + 1);
+  };
 
   const productType = search.products?.length === 1 ? search.products[0] : undefined;
   const productTypeLabel = PRODUCT_TYPES.find((t) => t.id === productType)?.label;
@@ -85,19 +111,15 @@ function OrdersPage() {
             <p className="mt-1 text-sm text-muted-foreground">
               {productTypeLabel ? `${productTypeLabel} з усіх проєктів` : "З усіх проєктів"}, нові
               зверху
-              {orders.dataUpdatedAt ? ` · оновлено о ${formatTime(orders.dataUpdatedAt)}` : ""}
             </p>
           </div>
-          <Button
-            variant="outline"
-            onClick={() => void orders.refetch()}
-            disabled={orders.isFetching}
-            className="bg-card"
-          >
-            <RefreshCw className={cn(orders.isFetching && "animate-spin")} />
-            Оновити
-          </Button>
         </div>
+
+        <StatusTabs
+          value={search.groups}
+          // Конкретні статуси належать групі — при зміні вкладки скидаємо їх.
+          onChange={(groups) => setSearch({ groups, statuses: undefined })}
+        />
 
         <Filters search={search} setSearch={setSearch} projects={projects} />
 
@@ -124,32 +146,22 @@ function OrdersPage() {
           ) : (
             <OrdersTable
               items={items}
+              startIndex={pageIndex * ORDERS_PAGE_SIZE}
               projectById={projectById}
               selected={openOrder}
-              // У вкладках «Пісня» / «Відео» продукт один і належить одному проєкту —
-              // колонки «Проєкт» і «Продукт» зайві.
-              productTab={Boolean(productTypeLabel)}
             />
           )}
         </section>
 
         {orders.data && items.length > 0 ? (
-          <div className="flex flex-col items-center gap-2 pb-4">
-            <p className="text-xs text-muted-foreground">Показано {formatNumber(items.length)}</p>
-            {orders.hasNextPage ? (
-              <Button
-                variant="outline"
-                className="bg-card"
-                onClick={() => void orders.fetchNextPage()}
-                disabled={orders.isFetchingNextPage}
-              >
-                {orders.isFetchingNextPage ? <Loader2 className="animate-spin" /> : null}
-                Показати ще
-              </Button>
-            ) : (
-              <p className="text-xs text-muted-foreground">Це всі замовлення</p>
-            )}
-          </div>
+          <Pagination
+            page={pageIndex}
+            loadedPages={pages.length}
+            hasNext={hasNext}
+            loading={orders.isFetchingNextPage}
+            onPage={setPage}
+            onNext={() => void goNext()}
+          />
         ) : null}
       </div>
 
@@ -167,6 +179,51 @@ const EMPTY_FILTERS: Required<{ [K in Exclude<keyof OrdersSearch, "order">]: und
   to: undefined,
   q: undefined,
 };
+
+/** Вкладки за групою статусу; «Усі» — без фільтра. */
+function StatusTabs({
+  value,
+  onChange,
+}: {
+  value: StatusGroup[] | undefined;
+  onChange: (groups: StatusGroup[] | undefined) => void;
+}) {
+  const active = value?.length === 1 ? value[0] : value?.length ? null : "all";
+  const tabs: { id: StatusGroup | "all"; label: string; color?: string }[] = [
+    { id: "all", label: "Усі" },
+    ...STATUS_GROUPS.map((g) => ({
+      id: g,
+      label: STATUS_GROUP_STYLE[g].label,
+      color: STATUS_GROUP_STYLE[g].color,
+    })),
+  ];
+  return (
+    <div
+      role="tablist"
+      aria-label="Статус"
+      className="flex flex-wrap gap-1 rounded-lg bg-muted p-1"
+    >
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={active === t.id}
+          onClick={() => onChange(t.id === "all" ? undefined : [t.id])}
+          className={cn(
+            "flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
+            active === t.id && "bg-background text-foreground shadow-sm",
+          )}
+        >
+          {t.color ? (
+            <span className="size-2 shrink-0 rounded-full" style={{ background: t.color }} />
+          ) : null}
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Filters({
   search,
@@ -191,24 +248,6 @@ function Filters({
     : projects;
   const single = search.projects?.length === 1 ? selectedProjects[0] : undefined;
 
-  // Продукти — обʼєднання продуктів вибраних проєктів (однаковий id = той самий продукт).
-  const productOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of selectedProjects) for (const pr of p.products) map.set(pr.id, pr.label);
-    return [...map].map(([value, label]) => ({ value, label }));
-  }, [selectedProjects]);
-
-  const groupOptions: Option[] = STATUS_GROUPS.map((g) => ({
-    value: g,
-    label: STATUS_GROUP_STYLE[g].label,
-    hint: (
-      <span
-        className="size-2 shrink-0 rounded-full"
-        style={{ background: STATUS_GROUP_STYLE[g].color }}
-      />
-    ),
-  }));
-
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
       <div className="relative lg:w-72">
@@ -232,19 +271,6 @@ function Filters({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <MultiSelect
-          label="Проєкт"
-          options={projects.map((p) => ({ value: p.id, label: p.name }))}
-          value={search.projects ?? []}
-          // Статуси й продукти залежать від проєкту — при зміні проєкту скидаємо статуси.
-          onChange={(v) => setSearch({ projects: v, statuses: undefined })}
-        />
-        <MultiSelect
-          label="Група статусу"
-          options={groupOptions}
-          value={search.groups ?? []}
-          onChange={(v) => setSearch({ groups: v as StatusGroup[] })}
-        />
         {single ? (
           <MultiSelect
             label="Статус"
@@ -253,18 +279,6 @@ function Filters({
             onChange={(v) => setSearch({ statuses: v })}
           />
         ) : null}
-        <MultiSelect
-          label="Продукт"
-          options={productOptions}
-          value={search.products ?? []}
-          onChange={(v) => setSearch({ products: v })}
-          disabled={productOptions.length === 0}
-        />
-        <DateRangeFilter
-          from={search.from}
-          to={search.to}
-          onChange={(r) => setSearch({ from: r.from, to: r.to })}
-        />
         {hasFilters(search) ? (
           <Button
             variant="ghost"
@@ -314,22 +328,22 @@ function Notices({ pages }: { pages: MergedOrdersPage[] }) {
 
 function OrdersTable({
   items,
+  startIndex,
   projectById,
-  productTab,
   selected,
 }: {
   items: MergedOrdersPage["items"];
+  /** Порядковий номер першого рядка мінус 1 (з урахуванням сторінки). */
+  startIndex: number;
   projectById: Map<string, OrdersProjectMeta>;
-  productTab: boolean;
   /** Замовлення, відкрите в панелі. */
   selected: string | undefined;
 }) {
-  const first = productTab ? "pl-4" : "";
   return (
     <>
       {/* Телефон: картки замість таблиці, щоб нічого не гортати вбік. */}
       <ul className="divide-y md:hidden">
-        {items.map((o) => {
+        {items.map((o, i) => {
           const project = projectById.get(o.projectId);
           const status = project?.statuses.find((s) => s.id === o.status);
           const product = project?.products.find((p) => p.id === o.product);
@@ -348,13 +362,13 @@ function OrdersTable({
                   search={(prev) => ({ ...prev, order: key })}
                   className="min-w-0 truncate text-sm after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                 >
+                  <span className="mr-1.5 text-xs text-muted-foreground tabular-nums">
+                    {startIndex + i + 1}.
+                  </span>
                   <span className="font-mono text-xs">#{o.number}</span>
                   <span className="text-muted-foreground">
                     {" · "}
-                    {[
-                      productTab ? null : (project?.name ?? o.projectId),
-                      product?.label ?? o.product,
-                    ]
+                    {[project?.name ?? o.projectId, product?.label ?? o.product]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -378,12 +392,24 @@ function OrdersTable({
         })}
       </ul>
       <div className="hidden overflow-x-auto md:block">
-        <Table className={productTab ? "min-w-[560px]" : "min-w-[760px]"}>
+        {/* Фіксована ширина колонок: таблиця не «стрибає» при зміні вкладок і сторінок. */}
+        <Table className="min-w-[880px] table-fixed">
+          <colgroup>
+            <col className="w-12" />
+            <col className="w-28" />
+            <col className="w-24" />
+            <col className="w-24" />
+            <col className="w-36" />
+            <col />
+            <col className="w-28" />
+            <col className="w-36" />
+          </colgroup>
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
-              {productTab ? null : <TableHead className="pl-4">Проєкт</TableHead>}
-              <TableHead className={first}>Номер</TableHead>
-              {productTab ? null : <TableHead>Продукт</TableHead>}
+              <TableHead className="pl-4 text-right">№</TableHead>
+              <TableHead>Проєкт</TableHead>
+              <TableHead>Номер</TableHead>
+              <TableHead>Продукт</TableHead>
               <TableHead>Статус</TableHead>
               <TableHead>Клієнт</TableHead>
               <TableHead className="text-right">Сума</TableHead>
@@ -391,7 +417,7 @@ function OrdersTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((o) => {
+            {items.map((o, i) => {
               const project = projectById.get(o.projectId);
               const status = project?.statuses.find((s) => s.id === o.status);
               const product = project?.products.find((p) => p.id === o.product);
@@ -401,12 +427,16 @@ function OrdersTable({
                   data-state={selected === orderKey(o.projectId, o.id) ? "selected" : undefined}
                   className="relative cursor-pointer"
                 >
-                  {!productTab ? (
-                    <TableCell className="max-w-40 truncate pl-4 font-medium">
+                  <TableCell className="pl-4 text-right text-xs text-muted-foreground tabular-nums">
+                    {startIndex + i + 1}
+                  </TableCell>
+                  <TableCell className="font-medium">
+                    {/* Довга назва — до двох рядків, повна — у підказці. */}
+                    <div className="line-clamp-2 break-words" title={project?.name ?? o.projectId}>
                       {project?.name ?? o.projectId}
-                    </TableCell>
-                  ) : null}
-                  <TableCell className={cn("font-mono text-xs", first)}>
+                    </div>
+                  </TableCell>
+                  <TableCell className="truncate font-mono text-xs">
                     {/* Розтягнуте посилання: клік по будь-якому місцю рядка відкриває панель. */}
                     <Link
                       to="/orders"
@@ -416,15 +446,11 @@ function OrdersTable({
                       #{o.number}
                     </Link>
                   </TableCell>
-                  {!productTab ? (
-                    <TableCell className="whitespace-nowrap">
-                      {product?.label ?? o.product}
-                    </TableCell>
-                  ) : null}
+                  <TableCell className="truncate">{product?.label ?? o.product}</TableCell>
                   <TableCell>
                     <StatusBadge label={status?.label ?? o.status} group={status?.group} />
                   </TableCell>
-                  <TableCell className="max-w-52">
+                  <TableCell>
                     <div className="truncate">{o.customer.name ?? o.customer.id}</div>
                     {o.customer.contact ? (
                       <div className="truncate text-xs text-muted-foreground">
@@ -445,6 +471,83 @@ function OrdersTable({
         </Table>
       </div>
     </>
+  );
+}
+
+/** Номери сторінок навколо поточної; «…» — пропуск. */
+function pageNumbers(current: number, total: number): (number | "gap")[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+  const keep = new Set([0, total - 1, current - 1, current, current + 1]);
+  const out: (number | "gap")[] = [];
+  for (let i = 0; i < total; i++) {
+    if (keep.has(i)) out.push(i);
+    else if (out[out.length - 1] !== "gap") out.push("gap");
+  }
+  return out;
+}
+
+function Pagination({
+  page,
+  loadedPages,
+  hasNext,
+  loading,
+  onPage,
+  onNext,
+}: {
+  page: number;
+  /** Скільки сторінок уже завантажено (загальної кількості API не віддає). */
+  loadedPages: number;
+  hasNext: boolean;
+  loading: boolean;
+  onPage: (index: number) => void;
+  onNext: () => void;
+}) {
+  return (
+    <nav aria-label="Сторінки" className="flex items-center justify-center gap-1 pb-4">
+      <Button
+        variant="outline"
+        size="sm"
+        className="bg-card"
+        onClick={() => onPage(page - 1)}
+        disabled={page === 0}
+        aria-label="Попередня сторінка"
+      >
+        <ChevronLeft />
+        <span className="hidden sm:inline">Назад</span>
+      </Button>
+      {pageNumbers(page, loadedPages).map((n, i) =>
+        n === "gap" ? (
+          <span key={`gap-${i}`} className="px-1 text-sm text-muted-foreground">
+            …
+          </span>
+        ) : (
+          <Button
+            key={n}
+            variant={n === page ? "default" : "ghost"}
+            size="sm"
+            className="min-w-8 px-2 tabular-nums"
+            onClick={() => onPage(n)}
+            aria-current={n === page ? "page" : undefined}
+          >
+            {n + 1}
+          </Button>
+        ),
+      )}
+      {hasNext && page + 1 >= loadedPages ? (
+        <span className="px-1 text-sm text-muted-foreground">…</span>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        className="bg-card"
+        onClick={onNext}
+        disabled={!hasNext || loading}
+        aria-label="Наступна сторінка"
+      >
+        <span className="hidden sm:inline">Далі</span>
+        {loading ? <Loader2 className="animate-spin" /> : <ChevronRight />}
+      </Button>
+    </nav>
   );
 }
 

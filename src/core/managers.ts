@@ -1,20 +1,11 @@
-// Менеджери адмінки: спільні для сервера й браузера типи та список розділів для прав.
-
-/** Розділи, до яких можна дати менеджеру доступ. */
-export const MANAGER_SECTIONS = [
-  { id: "dashboard", label: "Головна" },
-  { id: "orders", label: "Замовлення" },
-  { id: "users", label: "Користувачі" },
-  { id: "payments", label: "Оплати" },
-  { id: "broadcasts", label: "Розсилка" },
-] as const;
-
-export type ManagerSection = (typeof MANAGER_SECTIONS)[number]["id"];
+// Менеджери адмінки: спільний для сервера й браузера тип.
+// Менеджер працює з одним проєктом: бачить його замовлення, оплати й користувачів.
 
 export type Manager = {
   id: string;
   name: string;
   login: string;
-  sections: ManagerSection[];
+  /** id проєкту з env (PROJECTS). */
+  projectId: string;
   createdAt: string;
 };

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2, UserPlus } from "lucide-react";
+import { Plus, Trash2, UserPlus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -13,7 +13,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -25,18 +24,23 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MANAGER_SECTIONS, type Manager, type ManagerSection } from "@/core/managers";
+import type { Manager } from "@/core/managers";
+import { ordersMetaQuery } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { addManager, getManagers, removeManager } from "@/server-fns/managers";
 
 const managersQuery = { queryKey: ["managers"], queryFn: () => getManagers() };
 
-const sectionLabel = new Map<string, string>(MANAGER_SECTIONS.map((s) => [s.id, s.label]));
+type ProjectOption = { id: string; name: string };
 
 export function ManagersSection() {
   const queryClient = useQueryClient();
   const managers = useQuery(managersQuery);
-  const [adding, setAdding] = useState(false);
+  const meta = useQuery(ordersMetaQuery);
+  const projects: ProjectOption[] = (meta.data ?? []).map((p) => ({ id: p.id, name: p.name }));
+
+  // null — вікно закрите; інакше — проєкт, вибраний у вікні за замовчуванням.
+  const [adding, setAdding] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Manager | null>(null);
 
   const remove = useMutation({
@@ -49,75 +53,94 @@ export function ManagersSection() {
     },
   });
 
+  const loading = managers.isPending || meta.isPending;
+
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold">Менеджери</h3>
-          <p className="text-xs text-muted-foreground">
-            Хто ще має доступ до адмінки і до яких розділів
-          </p>
-        </div>
-        <Button size="sm" onClick={() => setAdding(true)}>
+        <h3 className="text-sm font-semibold">Менеджери</h3>
+        <Button
+          size="sm"
+          onClick={() => setAdding(projects[0]?.id ?? "")}
+          disabled={!projects.length}
+        >
           <UserPlus />
           Додати менеджера
         </Button>
       </div>
 
-      <div className="mt-4 divide-y rounded-lg border">
-        {managers.isPending ? (
-          <div className="space-y-2 p-3">
+      <div className="mt-4 space-y-4">
+        {loading ? (
+          <div className="space-y-2">
             <Skeleton className="h-5 w-48" />
-            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-12" />
+            <Skeleton className="h-12" />
           </div>
-        ) : managers.error ? (
-          <p className="p-3 text-sm text-rose-600">Не вдалося завантажити менеджерів</p>
-        ) : managers.data.length === 0 ? (
-          <p className="p-3 text-sm text-muted-foreground">Менеджерів ще немає</p>
+        ) : managers.error || meta.error ? (
+          <p className="text-sm text-rose-600">Не вдалося завантажити менеджерів</p>
         ) : (
-          managers.data.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 px-3 py-2.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
-                {m.name.slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-sm font-medium">{m.name}</span>
-                  <span className="text-xs text-muted-foreground">@{m.login}</span>
+          projects.map((project) => {
+            const list = managers.data.filter((m) => m.projectId === project.id);
+            return (
+              <div key={project.id}>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium">
+                    {project.name}
+                    <span className="ml-1.5 text-muted-foreground tabular-nums">{list.length}</span>
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-muted-foreground"
+                    onClick={() => setAdding(project.id)}
+                    aria-label={`Додати менеджера в ${project.name}`}
+                  >
+                    <Plus />
+                    Додати
+                  </Button>
                 </div>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {m.sections.map((s) => (
-                    <span
-                      key={s}
-                      className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                    >
-                      {sectionLabel.get(s) ?? s}
-                    </span>
-                  ))}
+                <div className="divide-y rounded-lg border">
+                  {list.length === 0 ? (
+                    <p className="p-3 text-sm text-muted-foreground">Менеджерів ще немає</p>
+                  ) : (
+                    list.map((m) => (
+                      <div key={m.id} className="flex items-center gap-3 px-3 py-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">
+                          {m.name.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                          <span className="truncate text-sm font-medium">{m.name}</span>
+                          <span className="text-xs text-muted-foreground">@{m.login}</span>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Видалити ${m.name}`}
+                          onClick={() => setRemoving(m)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Видалити ${m.name}`}
-                onClick={() => setRemoving(m)}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
       <AddManagerDialog
-        open={adding}
-        onOpenChange={setAdding}
+        key={adding ?? "closed"}
+        projectId={adding}
+        projects={projects}
+        onClose={() => setAdding(null)}
         onAdded={(manager) => {
           queryClient.setQueryData<Manager[]>(managersQuery.queryKey, (prev) => [
             ...(prev ?? []),
             manager,
           ]);
-          setAdding(false);
+          setAdding(null);
         }}
       />
 
@@ -148,51 +171,40 @@ export function ManagersSection() {
 }
 
 function AddManagerDialog({
-  open,
-  onOpenChange,
+  projectId: initialProject,
+  projects,
+  onClose,
   onAdded,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** null — вікно закрите. */
+  projectId: string | null;
+  projects: ProjectOption[];
+  onClose: () => void;
   onAdded: (manager: Manager) => void;
 }) {
   const [name, setName] = useState("");
   const [login, setLogin] = useState("");
-  const [sections, setSections] = useState<ManagerSection[]>(["dashboard", "orders"]);
+  const [projectId, setProjectId] = useState(initialProject ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const reset = () => {
-    setName("");
-    setLogin("");
-    setSections(["dashboard", "orders"]);
-    setError(null);
-  };
-
   const add = useMutation({
-    mutationFn: () => addManager({ data: { name, login, sections } }),
+    mutationFn: () => addManager({ data: { name, login, projectId } }),
     onSuccess: (result) => {
       if (!result.ok) return setError(result.error);
       onAdded(result.manager);
-      reset();
     },
     onError: () => setError("Перевірте імʼя та логін (3–32 символи: латиниця, цифри, . _ -)"),
   });
 
   const canSubmit =
-    name.trim().length > 0 && /^[a-zA-Z0-9._-]{3,32}$/.test(login.trim()) && sections.length > 0;
+    name.trim().length > 0 && /^[a-zA-Z0-9._-]{3,32}$/.test(login.trim()) && projectId !== "";
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) reset();
-        onOpenChange(value);
-      }}
-    >
+    <Dialog open={initialProject !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Новий менеджер</DialogTitle>
-          <DialogDescription>Виберіть розділи, до яких він матиме доступ</DialogDescription>
+          <DialogDescription>Виберіть проєкт, з яким він працюватиме</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -201,6 +213,25 @@ function AddManagerDialog({
             if (canSubmit) add.mutate();
           }}
         >
+          <div className="space-y-1.5">
+            <Label>Проєкт</Label>
+            <div className="flex flex-wrap gap-2">
+              {projects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setProjectId(p.id)}
+                  className={cn(
+                    "rounded-lg border bg-background px-3 py-1.5 text-sm transition-colors hover:bg-accent/40",
+                    projectId === p.id &&
+                      "border-primary bg-accent/50 font-medium hover:bg-accent/50",
+                  )}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="manager-name">Імʼя</Label>
             <Input
@@ -221,33 +252,6 @@ function AddManagerDialog({
               }}
               placeholder="olena"
             />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Доступ до розділів</Label>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {MANAGER_SECTIONS.map((s) => {
-                const checked = sections.includes(s.id);
-                return (
-                  <label
-                    key={s.id}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-sm transition-colors hover:bg-accent/40",
-                      checked && "border-primary bg-accent/50 hover:bg-accent/50",
-                    )}
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(v) =>
-                        setSections((prev) =>
-                          v === true ? [...prev, s.id] : prev.filter((id) => id !== s.id),
-                        )
-                      }
-                    />
-                    {s.label}
-                  </label>
-                );
-              })}
-            </div>
           </div>
           {error ? <p className="text-sm text-rose-600">{error}</p> : null}
           <DialogFooter>

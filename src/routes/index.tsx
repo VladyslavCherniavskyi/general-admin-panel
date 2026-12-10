@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CreditCard,
   FolderKanban,
-  RefreshCw,
   ShoppingBag,
   UserPlus,
   Wallet,
@@ -21,7 +20,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Metrics, ProjectMetricsResult } from "@/core/types";
-import { formatMoney, formatNumber, formatTime } from "@/lib/format";
+import { formatMoney, formatNumber } from "@/lib/format";
 import {
   periodDays,
   periodSearchSchema,
@@ -35,7 +34,7 @@ import { dashboardQuery, fromSnapshot, loadSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [{ title: "Головна — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Головна" }] }),
   validateSearch: (search) => periodSearchSchema.parse(search),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) =>
@@ -70,7 +69,7 @@ function Dashboard() {
   const period = resolvePeriod(search);
   const query = dashboardQuery(toDateRange(period));
 
-  const { data, error, refetch, isFetching, isPlaceholderData, dataUpdatedAt } = useQuery({
+  const { data, error, isPlaceholderData } = useQuery({
     ...query,
     ...fromSnapshot(Route.useLoaderData(), query.queryKey),
     placeholderData: keepPreviousData,
@@ -87,25 +86,13 @@ function Dashboard() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Огляд проєктів</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {periodTitle(period)}
-              {dataUpdatedAt ? ` · оновлено о ${formatTime(dataUpdatedAt)}` : ""}
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{periodTitle(period)}</p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <PeriodPicker
               value={period}
               onChange={(next) => void navigate({ search: next, replace: true })}
             />
-            <Button
-              variant="outline"
-              onClick={() => void refetch()}
-              disabled={isFetching}
-              className="bg-card"
-            >
-              <RefreshCw className={cn(isFetching && "animate-spin")} />
-              Оновити
-            </Button>
           </div>
         </div>
 
@@ -119,18 +106,6 @@ function Dashboard() {
           <EmptyState />
         ) : (
           <div className={cn("space-y-6 transition-opacity", isPlaceholderData && "opacity-60")}>
-            <section className="space-y-3">
-              <h3 className="font-semibold">Проєкти</h3>
-              <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {data
-                  ? results.map((r) => (
-                      <ProjectCard key={r.project.id} result={r} period={period} />
-                    ))
-                  : Array.from({ length: 3 }, (_, i) => (
-                      <Skeleton key={i} className="h-36 rounded-xl" />
-                    ))}
-              </div>
-            </section>
             <section className="space-y-3">
               <h3 className="font-semibold">Разом по всіх проєктах</h3>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -169,15 +144,26 @@ function Dashboard() {
                   }
                 />
               </div>
+              {unavailable.length > 0 ? (
+                <p className="flex items-center gap-2 text-sm text-amber-800">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  Без урахування: {unavailable.map((r) => r.project.name).join(", ")} — дані
+                  недоступні.
+                </p>
+              ) : null}
             </section>
-
-            {unavailable.length > 0 ? (
-              <p className="flex items-center gap-2 text-sm text-amber-800">
-                <AlertTriangle className="size-4 shrink-0" />
-                Без урахування: {unavailable.map((r) => r.project.name).join(", ")} — дані
-                недоступні.
-              </p>
-            ) : null}
+            <section className="space-y-3">
+              <h3 className="font-semibold">Проєкти</h3>
+              <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {data
+                  ? results.map((r) => (
+                      <ProjectCard key={r.project.id} result={r} period={period} />
+                    ))
+                  : Array.from({ length: 3 }, (_, i) => (
+                      <Skeleton key={i} className="h-36 rounded-xl" />
+                    ))}
+              </div>
+            </section>
           </div>
         )}
       </div>
@@ -194,7 +180,7 @@ function ProjectCard({ result, period }: { result: ProjectMetricsResult; period:
       to="/projects/$projectId"
       params={{ projectId: project.id }}
       search={periodToSearch(period)}
-      className="group flex flex-col rounded-xl border bg-card p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="group flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -202,7 +188,9 @@ function ProjectCard({ result, period }: { result: ProjectMetricsResult; period:
             {initial}
           </div>
           <div className="min-w-0">
-            <h4 className="truncate font-semibold">{project.name}</h4>
+            <h4 className="line-clamp-2 font-semibold break-words" title={project.name}>
+              {project.name}
+            </h4>
             {/* Опис з PROJECT_<ID>_DESCRIPTION; якщо його немає — id адаптера. */}
             <p
               className={cn(

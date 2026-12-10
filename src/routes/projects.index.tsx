@@ -30,7 +30,7 @@ const projectsQuery = queryOptions({
 });
 
 export const Route = createFileRoute("/projects/")({
-  head: () => ({ meta: [{ title: "Проєкти — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Проєкти" }] }),
   loader: ({ context }) => loadSnapshot(context.queryClient, projectsQuery),
   component: ProjectsPage,
 });
@@ -112,7 +112,7 @@ function ProjectCard({ project, dimmed }: { project: ProjectStatus; dimmed: bool
   return (
     <article
       className={cn(
-        "group flex flex-col rounded-xl border bg-card p-5 shadow-sm transition-all",
+        "group flex min-w-0 flex-col rounded-xl border bg-card p-5 shadow-sm transition-all",
         "hover:-translate-y-0.5 hover:shadow-md",
         dimmed && "opacity-60",
       )}
@@ -123,7 +123,12 @@ function ProjectCard({ project, dimmed }: { project: ProjectStatus; dimmed: bool
             {initial}
           </div>
           <div className="min-w-0">
-            <h3 className="truncate font-semibold leading-tight">{project.name}</h3>
+            <h3
+              className="line-clamp-2 leading-tight font-semibold break-words"
+              title={project.name}
+            >
+              {project.name}
+            </h3>
             <p className="truncate font-mono text-xs text-muted-foreground">{project.id}</p>
           </div>
         </div>
@@ -268,7 +273,7 @@ function HowToAdd() {
 }
 
 function ProjectsPage() {
-  const { data, error, refetch, isFetching, dataUpdatedAt } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     ...projectsQuery,
     ...fromSnapshot(Route.useLoaderData(), projectsQuery.queryKey),
   });
@@ -283,9 +288,6 @@ function ProjectsPage() {
             <h2 className="text-2xl font-semibold tracking-tight">Підключені проєкти</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Статус зʼєднання з API кожного проєкту
-              {dataUpdatedAt
-                ? ` · оновлено о ${formatTime(new Date(dataUpdatedAt).toISOString())}`
-                : ""}
             </p>
           </div>
           <Button
