@@ -1,5 +1,6 @@
 import { createStart, createCsrfMiddleware, createMiddleware } from "@tanstack/react-start";
 
+import { PROJECT_HOME, isProjectPage } from "./lib/access";
 import { renderErrorPage } from "./lib/error-page";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
@@ -29,7 +30,16 @@ const authMiddleware = createMiddleware().server(
     }
 
     const { getSession } = await import("./core/auth.server");
-    if (getSession(request)) return next();
+    const session = getSession(request);
+    if (session) {
+      // Після входу за токеном проєкту — лише сторінки проєкту; решта веде на замовлення.
+      if (session.project && handlerType === "router" && request.method === "GET") {
+        if (!isProjectPage(pathname)) {
+          return new Response(null, { status: 302, headers: { location: PROJECT_HOME } });
+        }
+      }
+      return next();
+    }
 
     if (handlerType === "serverFn" || request.method !== "GET") {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {

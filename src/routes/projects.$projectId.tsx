@@ -6,7 +6,6 @@ import {
   ArrowRight,
   CreditCard,
   Receipt,
-  RefreshCw,
   ShoppingBag,
   UserPlus,
   Wallet,
@@ -38,7 +37,7 @@ import {
 } from "@/components/ui/table";
 import { STATUS_GROUPS, type Metrics, type ProjectDashboard } from "@/core/types";
 import { orderKey } from "@/lib/order-key";
-import { formatDateTime, formatMoney, formatNumber, formatTime } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import {
   periodDays,
   periodSearchSchema,
@@ -61,7 +60,7 @@ export const Route = createFileRoute("/projects/$projectId")({
       projectDashboardQuery(params.projectId, toDateRange(resolvePeriod(deps))),
     ),
   head: ({ loaderData }) => ({
-    meta: [{ title: `${loaderData?.data?.project.name ?? "Проєкт"} — shessemu hub` }],
+    meta: [{ title: loaderData?.data?.project.name ?? "Проєкт" }],
   }),
   component: ProjectDashboardPage,
 });
@@ -74,7 +73,7 @@ function ProjectDashboardPage() {
 
   const query = projectDashboardQuery(projectId, toDateRange(period));
 
-  const { data, error, refetch, isFetching, isPlaceholderData, dataUpdatedAt } = useQuery({
+  const { data, error, isPlaceholderData } = useQuery({
     ...query,
     ...fromSnapshot(Route.useLoaderData(), query.queryKey),
     placeholderData: keepPreviousData,
@@ -98,27 +97,22 @@ function ProjectDashboardPage() {
           </Link>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
-              <h2 className="truncate text-2xl font-semibold tracking-tight">{name}</h2>
+              <h2
+                className="line-clamp-2 text-2xl font-semibold tracking-tight break-words"
+                title={name}
+              >
+                {name}
+              </h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 {data?.project.description ? `${data.project.description} · ` : ""}
                 {periodTitle(period)}
-                {dataUpdatedAt ? ` · оновлено о ${formatTime(dataUpdatedAt)}` : ""}
               </p>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
               <PeriodPicker
                 value={period}
                 onChange={(next) => void navigate({ search: next, replace: true })}
               />
-              <Button
-                variant="outline"
-                onClick={() => void refetch()}
-                disabled={isFetching}
-                className="bg-card"
-              >
-                <RefreshCw className={cn(isFetching && "animate-spin")} />
-                Оновити
-              </Button>
             </div>
           </div>
         </div>
@@ -343,7 +337,7 @@ function RecentOrders({ data, projectId }: { data: ProjectDashboard; projectId: 
         <>
           {/* Телефон: картки замість таблиці, щоб нічого не гортати вбік. */}
           <ul className="divide-y md:hidden">
-            {data.recentOrders.map((o) => {
+            {data.recentOrders.map((o, i) => {
               const status = statusInfo.get(o.status);
               return (
                 <li
@@ -356,6 +350,9 @@ function RecentOrders({ data, projectId }: { data: ProjectDashboard; projectId: 
                       search={{ projects: [projectId], order: orderKey(projectId, o.id) }}
                       className="min-w-0 truncate text-sm after:absolute after:inset-0 focus-visible:outline-none"
                     >
+                      <span className="mr-1.5 text-xs text-muted-foreground tabular-nums">
+                        {i + 1}.
+                      </span>
                       <span className="font-mono text-xs font-medium">#{o.number}</span>
                       <span className="text-muted-foreground">
                         {" · "}
@@ -377,10 +374,21 @@ function RecentOrders({ data, projectId }: { data: ProjectDashboard; projectId: 
               );
             })}
           </ul>
-          <Table className="hidden md:table">
+          {/* Фіксована ширина колонок — як у таблиці замовлень. */}
+          <Table className="hidden table-fixed md:table">
+            <colgroup>
+              <col className="w-12" />
+              <col className="w-24" />
+              <col className="w-24" />
+              <col className="w-36" />
+              <col />
+              <col className="w-28" />
+              <col className="w-36" />
+            </colgroup>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-5">Номер</TableHead>
+                <TableHead className="pl-5 text-right">№</TableHead>
+                <TableHead>Номер</TableHead>
                 <TableHead>Продукт</TableHead>
                 <TableHead>Статус</TableHead>
                 <TableHead>Клієнт</TableHead>
@@ -389,11 +397,14 @@ function RecentOrders({ data, projectId }: { data: ProjectDashboard; projectId: 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.recentOrders.map((o) => {
+              {data.recentOrders.map((o, i) => {
                 const status = statusInfo.get(o.status);
                 return (
                   <TableRow key={o.id} className="relative cursor-pointer">
-                    <TableCell className="pl-5 font-mono text-xs font-medium">
+                    <TableCell className="pl-5 text-right text-xs text-muted-foreground tabular-nums">
+                      {i + 1}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs font-medium">
                       {/* Клік по рядку — замовлення відкривається в панелі на сторінці замовлень. */}
                       <Link
                         to="/orders"
@@ -409,8 +420,8 @@ function RecentOrders({ data, projectId }: { data: ProjectDashboard; projectId: 
                     <TableCell>
                       <StatusBadge label={status?.label ?? o.status} group={status?.group} />
                     </TableCell>
-                    <TableCell className="max-w-48 truncate">
-                      {o.customer.name ?? o.customer.contact ?? o.customer.id}
+                    <TableCell className="truncate">
+                      {o.customer.name ?? o.customer.contact ?? o.customer.id}
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap tabular-nums">
                       {formatMoney(o.amount, o.currency)}

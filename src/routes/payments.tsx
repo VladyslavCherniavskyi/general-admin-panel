@@ -6,7 +6,6 @@ import {
   CircleCheck,
   CircleX,
   Clock,
-  RefreshCw,
   Search,
   Wallet,
   X,
@@ -30,7 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { OrdersProjectMeta, Payment, PaymentState } from "@/core/types";
-import { formatDateTime, formatMoney, formatNumber, formatTime } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { periodSearchSchema, periodTitle, resolvePeriod, toDateRange } from "@/lib/period";
 import { orderKey } from "@/lib/order-key";
 import { ordersMetaQuery, paymentsQuery } from "@/lib/queries";
@@ -57,7 +56,6 @@ const listParam = z
   .catch(undefined);
 
 const searchSchema = periodSearchSchema.extend({
-  projects: listParam,
   products: listParam,
   states: z
     .preprocess(
@@ -72,7 +70,7 @@ type PaymentsSearch = z.infer<typeof searchSchema>;
 
 export const Route = createFileRoute("/payments")({
   validateSearch: (search) => searchSchema.parse(search),
-  head: () => ({ meta: [{ title: "Оплати — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Оплати" }] }),
   component: PaymentsPage,
 });
 
@@ -100,7 +98,7 @@ function PaymentsPage() {
   const setSearch = (patch: Partial<PaymentsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
-  const { data, error, refetch, isFetching, dataUpdatedAt } = useQuery(paymentsQuery);
+  const { data, error } = useQuery(paymentsQuery);
   const meta = useQuery(ordersMetaQuery);
   const projectById = useMemo(() => new Map((meta.data ?? []).map((p) => [p.id, p])), [meta.data]);
 
@@ -128,7 +126,6 @@ function PaymentsPage() {
     const q = search.q?.trim().toLowerCase();
     return (data?.items ?? []).filter((p) => {
       if (p.at < range.from || p.at >= range.to) return false;
-      if (search.projects?.length && !search.projects.includes(p.projectId)) return false;
       if (search.products?.length && !search.products.includes(p.product)) return false;
       if (q) {
         const haystack = [p.orderNumber, p.customer.id, p.customer.name, p.customer.contact]
@@ -139,7 +136,7 @@ function PaymentsPage() {
       }
       return true;
     });
-  }, [data, range.from, range.to, search.projects, search.products, search.q]);
+  }, [data, range.from, range.to, search.products, search.q]);
 
   const filtered = useMemo(
     () => inScope.filter((p) => !search.states?.length || search.states.includes(p.state)),
@@ -147,10 +144,7 @@ function PaymentsPage() {
   );
 
   const [shown, setShown] = useState(PAGE);
-  useEffect(
-    () => setShown(PAGE),
-    [range.from, range.to, search.projects, search.products, search.states, search.q],
-  );
+  useEffect(() => setShown(PAGE), [range.from, range.to, search.products, search.states, search.q]);
 
   const productOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -168,9 +162,7 @@ function PaymentsPage() {
   ]);
   const finished = succeeded.length + failed.length;
 
-  const hasFilters = Boolean(
-    search.q || search.projects?.length || search.products?.length || search.states?.length,
-  );
+  const hasFilters = Boolean(search.q || search.products?.length || search.states?.length);
 
   return (
     <AdminLayout title="Оплати">
@@ -178,10 +170,7 @@ function PaymentsPage() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h2 className="text-2xl font-semibold tracking-tight">Оплати</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {periodTitle(period)}
-              {dataUpdatedAt ? ` · Оновлено о ${formatTime(dataUpdatedAt)}` : null}
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{periodTitle(period)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <PeriodPicker
@@ -198,15 +187,6 @@ function PaymentsPage() {
                 })
               }
             />
-            <Button
-              variant="outline"
-              onClick={() => void refetch()}
-              disabled={isFetching}
-              className="bg-card"
-            >
-              <RefreshCw className={cn(isFetching && "animate-spin")} />
-              Оновити
-            </Button>
           </div>
         </div>
 
@@ -263,12 +243,6 @@ function PaymentsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <MultiSelect
-              label="Проєкт"
-              options={(meta.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
-              value={search.projects ?? []}
-              onChange={(v) => setSearch({ projects: v.length ? v : undefined })}
-            />
-            <MultiSelect
               label="Продукт"
               options={productOptions}
               value={search.products ?? []}
@@ -291,7 +265,6 @@ function PaymentsPage() {
                   setQuery("");
                   setSearch({
                     q: undefined,
-                    projects: undefined,
                     products: undefined,
                     states: undefined,
                   });
@@ -340,17 +313,28 @@ function PaymentsPage() {
                 ))}
               </ul>
               <div className="hidden overflow-x-auto md:block">
-                <Table className="min-w-[860px]">
+                {/* Сталі ширини стовпців — таблиця не «скаче» при зміні фільтрів. */}
+                <Table className="min-w-[960px] table-fixed">
+                  <colgroup>
+                    <col className="w-12" />
+                    <col className="w-36" />
+                    <col className="w-36" />
+                    <col />
+                    <col className="w-44" />
+                    <col className="w-32" />
+                    <col className="w-36" />
+                    <col className="w-10" />
+                  </colgroup>
                   <TableHeader>
                     <TableRow className="bg-muted/40 hover:bg-muted/40">
-                      <TableHead className="w-12 pl-4 text-right">№</TableHead>
+                      <TableHead className="pl-4 text-right">№</TableHead>
                       <TableHead>Дата</TableHead>
                       <TableHead>Замовлення</TableHead>
                       <TableHead>Клієнт</TableHead>
                       <TableHead>Проєкт</TableHead>
                       <TableHead className="text-right">Сума</TableHead>
                       <TableHead>Стан</TableHead>
-                      <TableHead className="w-8 pr-4" />
+                      <TableHead className="pr-4" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -425,16 +409,22 @@ function PaymentRow({
         >
           #{p.orderNumber}
         </Link>
-        <div className="text-xs text-muted-foreground">{product}</div>
+        <div className="truncate text-xs text-muted-foreground" title={product}>
+          {product}
+        </div>
       </TableCell>
       <TableCell>
-        <div className="max-w-48 truncate">{p.customer.name ?? p.customer.id}</div>
+        <div className="truncate" title={p.customer.name ?? p.customer.id}>
+          {p.customer.name ?? p.customer.id}
+        </div>
         {p.customer.contact ? (
-          <div className="max-w-48 truncate text-xs text-sky-700">{p.customer.contact}</div>
+          <div className="truncate text-xs text-sky-700">{p.customer.contact}</div>
         ) : null}
       </TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground">
-        {project?.name ?? p.projectId}
+      <TableCell className="text-muted-foreground">
+        <div className="line-clamp-2 break-words" title={project?.name ?? p.projectId}>
+          {project?.name ?? p.projectId}
+        </div>
       </TableCell>
       <TableCell
         className={cn(

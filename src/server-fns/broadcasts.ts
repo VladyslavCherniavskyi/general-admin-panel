@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireAuth } from "@/core/auth-middleware";
+import { requireAdmin } from "@/core/auth-middleware";
 import type { Broadcast } from "@/core/types";
 
 const ids = z.array(z.string().min(1).max(100)).max(50).optional();
@@ -26,7 +26,7 @@ const sendInput = z.object({
 
 /** Історія розсилок (від нових до старих). */
 export const getBroadcasts = createServerFn({ method: "GET" })
-  .middleware([requireAuth])
+  .middleware([requireAdmin])
   .handler(async (): Promise<Broadcast[]> => {
     const { listBroadcasts } = await import("@/core/broadcasts.server");
     return listBroadcasts();
@@ -34,7 +34,7 @@ export const getBroadcasts = createServerFn({ method: "GET" })
 
 /** Надіслати повідомлення вибраним клієнтам. */
 export const sendBroadcast = createServerFn({ method: "POST" })
-  .middleware([requireAuth])
+  .middleware([requireAdmin])
   .inputValidator(sendInput)
   .handler(async ({ data }): Promise<Broadcast> => {
     const { sendBroadcast: send } = await import("@/core/broadcasts.server");

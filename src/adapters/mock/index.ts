@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import { defineAdapter, type AdapterContext, type AnyProjectAdapter } from "@/core/adapter";
 import { AdapterError } from "@/core/errors";
-import type { Customer, Metrics, OrderDetail, OrderSummary } from "@/core/types";
+import type { CustomerBalance, Customer, Metrics, OrderDetail, OrderSummary } from "@/core/types";
 
 import {
   generateData,
@@ -44,6 +44,43 @@ function generated(ctx: Ctx, products: readonly MockProduct[]) {
   }
   return entry;
 }
+
+// Баланс клієнтів у генераціях: projectId → (id клієнта → баланс та історія), у памʼяті процесу.
+const BALANCE_PER_PAID_ORDER = 1;
+const balances = new Map<string, Map<string, CustomerBalance>>();
+
+/** Стартовий баланс: по BALANCE_PER_PAID_ORDER генерацій за кожне оплачене замовлення. */
+function balancesOf(ctx: Ctx, orders: OrderDetail[], customers: MockCustomer[]) {
+  let map = balances.get(ctx.projectId);
+  if (!map) {
+    map = new Map();
+    for (const c of customers) {
+      const paid = orders.filter((o) => o.customer.id === c.id && isPaid(o));
+      const amount = paid.length * BALANCE_PER_PAID_ORDER;
+      map.set(c.id, {
+        balance: amount,
+        history: amount
+          ? [
+              {
+                id: `${c.id}-start`,
+                at: paid.at(-1)?.paidAt ?? paid.at(-1)?.createdAt ?? c.registeredAt,
+                amount,
+                balanceAfter: amount,
+                comment: `Нарахування за оплачені замовлення (${paid.length})`,
+                author: "Система",
+              },
+            ]
+          : [],
+      });
+    }
+    balances.set(ctx.projectId, map);
+  }
+  return map;
+}
+
+// Вартість генерації в кредитах: projectId → значення, у памʼяті процесу.
+const DEFAULT_GENERATION_COST = 10;
+const generationCosts = new Map<string, number>();
 
 function authorize(ctx: Ctx) {
   if (ctx.env.TOKEN !== undefined && ctx.env.TOKEN !== VALID_TOKEN) {
@@ -179,6 +216,7 @@ function createMockAdapter(id: string, products: readonly MockProduct[]): AnyPro
     async listCustomers(ctx) {
       authorize(ctx);
       const { orders, customers } = data(ctx);
+      const bonus = balancesOf(ctx, orders, customers);
       return customers.map((c): Customer => {
         const own = orders.filter((o) => o.customer.id === c.id);
         const paid = own.filter(isPaid);
@@ -197,8 +235,48 @@ function createMockAdapter(id: string, products: readonly MockProduct[]): AnyPro
           currency: ctx.env.CURRENCY,
           firstOrderAt: own.at(-1)?.createdAt ?? null,
           lastOrderAt: own[0]?.createdAt ?? null,
+          balance: bonus.get(c.id)?.balance ?? 0,
         };
       });
+    },
+
+    async getGenerationCost(ctx) {
+      authorize(ctx);
+      return generationCosts.get(ctx.projectId) ?? DEFAULT_GENERATION_COST;
+    },
+
+    async setGenerationCost(ctx, credits) {
+      authorize(ctx);
+      generationCosts.set(ctx.projectId, credits);
+      return credits;
+    },
+
+    async getBalance(ctx, customerId) {
+      authorize(ctx);
+      const { orders, customers } = data(ctx);
+      const entry = balancesOf(ctx, orders, customers).get(customerId);
+      if (!entry) throw new AdapterError(`Клієнта ${customerId} не знайдено`, { status: 404 });
+      return structuredClone(entry);
+    },
+
+    async adjustBalance(ctx, customerId, { amount, comment, author }) {
+      authorize(ctx);
+      const { orders, customers } = data(ctx);
+      const entry = balancesOf(ctx, orders, customers).get(customerId);
+      if (!entry) throw new AdapterError(`Клієнта ${customerId} не знайдено`, { status: 404 });
+      if (entry.balance + amount < 0) {
+        throw new AdapterError(`Недостатньо генерацій: на балансі ${entry.balance}`);
+      }
+      entry.balance += amount;
+      entry.history.unshift({
+        id: `${customerId}-${Date.now()}`,
+        at: new Date().toISOString(),
+        amount,
+        balanceAfter: entry.balance,
+        comment,
+        author,
+      });
+      return structuredClone(entry);
     },
 
     async sendBroadcast(ctx, _message, recipients) {

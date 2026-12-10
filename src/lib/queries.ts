@@ -14,8 +14,16 @@ import { getDashboard, getProjectDashboard } from "@/server-fns/dashboard";
 import { getOrderDetail } from "@/server-fns/order-detail";
 import { getOrdersMeta, listOrders } from "@/server-fns/orders";
 import { getPayments } from "@/server-fns/payments";
+import { getViewer } from "@/server-fns/viewer";
 
 import { searchRange, type OrdersSearch } from "./orders-search";
+
+/** Хто увійшов (адміністратор чи проєкт). Не змінюється до виходу — кешуємо назавжди. */
+export const viewerQuery = queryOptions({
+  queryKey: ["viewer"],
+  queryFn: () => getViewer(),
+  staleTime: Infinity,
+});
 
 /** Метрики кешуються на 60 с (див. TASK.md, розділ 4). */
 const METRICS_STALE_TIME = 60_000;
@@ -60,8 +68,8 @@ export function fromSnapshot<TData>(snapshot: QuerySnapshot<TData>, queryKey: Qu
     : {};
 }
 
-/** Розмір порції таблиці замовлень. */
-export const ORDERS_PAGE_SIZE = 30;
+/** Рядків на сторінці таблиці замовлень. */
+export const ORDERS_PAGE_SIZE = 10;
 
 export const ordersMetaQuery = queryOptions({
   queryKey: ["orders", "meta"],

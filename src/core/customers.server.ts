@@ -1,9 +1,9 @@
 // Клієнти проєктів (лише перегляд). Лише сервер — адаптери викликаються з ключами з env.
 import type { ProjectConfig } from "./env.server";
-import { getProjectsConfig } from "./env.server";
 import { toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import { PAID_STATUS_GROUPS, type Customer, type CustomersResult, type OrdersPage } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 const PAGE_SIZE = 100;
 /** Скільки замовлень максимум переглядаємо в проєкті без listCustomers. */
@@ -64,7 +64,7 @@ async function customersFromOrders(config: ProjectConfig) {
 }
 
 export async function getCustomers(projects?: string[]): Promise<CustomersResult> {
-  const all = getProjectsConfig();
+  const all = getVisibleProjectsConfig();
   const selected = projects?.length
     ? all.filter((p) => projects.includes(p.ok ? p.config.id : p.id))
     : all;

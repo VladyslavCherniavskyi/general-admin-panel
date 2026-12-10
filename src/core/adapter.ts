@@ -4,6 +4,7 @@ import type {
   BroadcastDelivery,
   BroadcastMessage,
   Customer,
+  CustomerBalance,
   DateRange,
   Metrics,
   OrderAction,
@@ -73,6 +74,28 @@ export interface ProjectAdapter<TEnv = unknown> {
     message: BroadcastMessage,
     recipients: string[],
   ): Promise<BroadcastDelivery>;
+
+  /**
+   * Опційно: баланс клієнта в генераціях з історією операцій.
+   * Без цих методів баланс для проєкту недоступний (у списку клієнтів — «—»).
+   */
+  getBalance?(ctx: AdapterContext<TEnv>, customerId: string): Promise<CustomerBalance>;
+  /**
+   * Нарахувати (amount > 0) або списати (amount < 0) з балансу. Баланс не може стати
+   * відʼємним — адаптер повертає зрозумілу помилку (AdapterError).
+   */
+  adjustBalance?(
+    ctx: AdapterContext<TEnv>,
+    customerId: string,
+    change: { amount: number; comment: string; author: string },
+  ): Promise<CustomerBalance>;
+
+  /**
+   * Опційно: вартість однієї генерації в кредитах (налаштування проєкту).
+   * Без цих методів рядок у «Налаштуваннях» для проєкту недоступний.
+   */
+  getGenerationCost?(ctx: AdapterContext<TEnv>): Promise<number>;
+  setGenerationCost?(ctx: AdapterContext<TEnv>, credits: number): Promise<number>;
 
   /** Опційно: дії над замовленням. */
   actions?: (order: OrderDetail) => OrderAction[];

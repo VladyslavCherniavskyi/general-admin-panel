@@ -31,7 +31,9 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { PRODUCT_TYPES } from "@/lib/nav";
+import { isProjectPage } from "@/lib/access";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
+import { useViewer } from "@/lib/viewer";
 
 const NAV = [
   { to: "/", label: "Головна", icon: House },
@@ -51,6 +53,9 @@ function isActive(to: string, pathname: string) {
 export function AdminLayout({ title, children }: { title: string; children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => applyTheme(getStoredTheme()), []);
+  const viewer = useViewer();
+  // Після входу за токеном проєкту — лише сторінки проєкту.
+  const nav = viewer?.role === "project" ? NAV.filter((item) => isProjectPage(item.to)) : NAV;
   // Активний підпункт «Пісня» / «Відео» — коли у фільтрі вибрано рівно цей продукт.
   const productFilter = useRouterState({
     select: (s) => {
@@ -64,13 +69,21 @@ export function AdminLayout({ title, children }: { title: string; children: Reac
       <Sidebar>
         <SidebarHeader className="flex-row items-center gap-2.5 px-4 py-3">
           <LogoMark size="sm" />
-          <span className="text-base font-semibold tracking-tight">shessemu hub</span>
+          {/* Після входу за токеном — назва проєкту, щоб було видно, чий це кабінет. */}
+          {viewer?.role === "project" ? (
+            <span
+              className="line-clamp-2 text-sm font-semibold break-words"
+              title={viewer.projectName}
+            >
+              {viewer.projectName}
+            </span>
+          ) : null}
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {NAV.map((item) => (
+                {nav.map((item) => (
                   <SidebarMenuItem key={item.label} className="group/nav">
                     {item.to === "/orders" ? (
                       <>
@@ -130,7 +143,9 @@ export function AdminLayout({ title, children }: { title: string; children: Reac
       <SidebarInset>
         <header className="flex h-14 items-center gap-2 border-b px-4">
           <SidebarTrigger />
-          <h1 className="text-base font-semibold">{title}</h1>
+          <h1 className="min-w-0 truncate text-base font-semibold" title={title}>
+            {title}
+          </h1>
         </header>
         <main className="p-4 md:p-6">{children}</main>
       </SidebarInset>

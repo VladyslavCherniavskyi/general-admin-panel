@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Значок shessemu hub: трикутник «play» (відео) + смужки еквалайзера (музика).
+ * Значок адмін-панелі: трикутник «play» (відео) + смужки еквалайзера (музика).
  * Малюється поточним кольором тексту (currentColor).
  */
 export function LogoIcon({ className }: { className?: string }) {

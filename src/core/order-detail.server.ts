@@ -1,11 +1,12 @@
 // Деталі одного замовлення й дії над ним. Лише сервер — адаптери викликаються з ключами з env.
-import { getProjectsConfig, type ProjectConfig } from "./env.server";
+import type { ProjectConfig } from "./env.server";
 import { AdapterError, toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import type { JsonValue, OrderDetail, OrderDetailResult } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 function projectConfig(projectId: string): ProjectConfig {
-  const entry = getProjectsConfig().find((p) => (p.ok ? p.config.id : p.id) === projectId);
+  const entry = getVisibleProjectsConfig().find((p) => (p.ok ? p.config.id : p.id) === projectId);
   // Тексти цих помилок не містять секретів.
   if (!entry) throw new AdapterError(`Проєкт «${projectId}» не знайдено`, { status: 404 });
   if (!entry.ok)

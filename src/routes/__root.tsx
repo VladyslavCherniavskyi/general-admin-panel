@@ -3,6 +3,7 @@ import {
   Outlet,
   Link,
   createRootRouteWithContext,
+  redirect,
   useRouter,
   HeadContent,
   Scripts,
@@ -11,6 +12,8 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
+import { isProjectPage } from "@/lib/access";
+import { viewerQuery } from "@/lib/queries";
 
 function NotFoundComponent() {
   return (
@@ -57,12 +60,23 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  // Хто увійшов — для меню й обмежень після входу за токеном проєкту.
+  beforeLoad: async ({ context, location }) => {
+    if (location.pathname === "/login") return { viewer: null };
+    const viewer = await context.queryClient.ensureQueryData(viewerQuery);
+    if (viewer.role === "project" && !isProjectPage(location.pathname)) {
+      throw redirect({ to: "/orders" });
+    }
+    return { viewer };
+  },
+  // Через loader значення потрапляє з SSR у браузер разом зі сторінкою.
+  loader: ({ context }) => ({ viewer: context.viewer }),
   head: () => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { name: "robots", content: "noindex, nofollow" },
-      { title: "shessemu hub" },
+      { title: "Адмін-панель" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },

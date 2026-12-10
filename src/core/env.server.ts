@@ -55,6 +55,11 @@ const projectBaseSchema = z.object({
   URL: z.string().url("некоректний URL").optional(),
   /** Короткий опис під назвою проєкту (напр. «video»). */
   DESCRIPTION: z.string().max(100, "не довше за 100 символів").optional(),
+  /** Хеш токена входу в адмінку для цього проєкту (генерує npm run project-token). */
+  ACCESS_TOKEN_HASH: z
+    .string()
+    .regex(/^sha256:[0-9a-f]{64}$/, "очікується sha256:<hex> (згенеруйте: npm run project-token)")
+    .optional(),
 });
 
 export type ProjectConfig = {
@@ -68,6 +73,8 @@ export type ProjectConfig = {
   env: unknown;
   /** Значення секретних змінних — для маскування в текстах помилок. */
   secrets: string[];
+  /** Хеш токена входу за проєктом; null — вхід за токеном вимкнено. Лише сервер. */
+  accessTokenHash: string | null;
 };
 
 export type ProjectConfigResult =
@@ -142,6 +149,7 @@ function loadProject(id: string): ProjectConfigResult {
       secrets: Object.entries(vars)
         .filter(([key]) => SECRET_KEY.test(key))
         .map(([, value]) => value),
+      accessTokenHash: base.data.ACCESS_TOKEN_HASH ?? null,
     },
   };
 }

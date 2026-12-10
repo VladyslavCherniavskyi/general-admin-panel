@@ -1,17 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AlertCircle, Eye, EyeOff, Loader2, Lock, User } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, Lock, User } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { LogoMark } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PROJECT_HOME, isProjectPage } from "@/lib/access";
+import { cn } from "@/lib/utils";
 
 type LoginSearch = { redirect?: string; error?: string };
+type Mode = "admin" | "token";
 
 const ERRORS: Record<string, string> = {
   invalid: "Невірний логін або пароль.",
+  token: "Невірний токен проєкту.",
   config:
     "Вхід не налаштовано: перевірте ADMIN_LOGIN, ADMIN_PASSWORD_HASH і SESSION_SECRET у .env (деталі — в логах сервера).",
 };
@@ -23,7 +27,7 @@ export const Route = createFileRoute("/login")({
     if (typeof search["error"] === "string") result.error = search["error"];
     return result;
   },
-  head: () => ({ meta: [{ title: "Вхід — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Вхід" }] }),
   server: {
     handlers: {
       // Звичайний POST форми: працює й без JS, сесія ставиться httpOnly cookie.
@@ -32,6 +36,29 @@ export const Route = createFileRoute("/login")({
           await import("@/core/auth.server");
 
         const form = await request.formData();
+
+        // Вхід за токеном проєкту: доступ лише до цього проєкту.
+        if (form.has("token")) {
+          const { checkProjectToken } = await import("@/core/auth.server");
+          const wanted = safeRedirectPath(String(form.get("redirect") ?? ""));
+          const project = checkProjectToken(String(form.get("token") ?? ""));
+          const token = project ? createSessionToken({ project: project.projectId }) : null;
+          if (!token) {
+            console.warn("[auth] Невдала спроба входу за токеном проєкту");
+            return new Response(null, {
+              status: 303,
+              headers: { location: "/login?error=token" },
+            });
+          }
+          const target = isProjectPage(new URL(wanted, request.url).pathname)
+            ? wanted
+            : PROJECT_HOME;
+          return new Response(null, {
+            status: 303,
+            headers: { location: target, "set-cookie": sessionCookieHeader(request, token) },
+          });
+        }
+
         const login = String(form.get("login") ?? "");
         const password = String(form.get("password") ?? "");
         const redirectTo = safeRedirectPath(String(form.get("redirect") ?? ""));
@@ -71,6 +98,7 @@ function LoginPage() {
   const { redirect, error } = Route.useSearch();
   const errorText = error ? (ERRORS[error] ?? ERRORS["invalid"]) : null;
   const [showPassword, setShowPassword] = useState(false);
+  const [mode, setMode] = useState<Mode>(error === "token" ? "token" : "admin");
   const [submitting, setSubmitting] = useState(false);
   // Спершу — заставка з назвою; форма — після кліку будь-де або натискання клавіші.
   // Після невдалої спроби входу (?error=) заставку не показуємо.
@@ -93,12 +121,30 @@ function LoginPage() {
       <div className="relative w-full max-w-sm animate-in duration-500 fade-in slide-in-from-bottom-4">
         <div className="mb-8 flex flex-col items-center text-center">
           <LogoMark />
-          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-stone-900">
-            shessemu hub
-          </h1>
+          <h1 className="sr-only">Вхід</h1>
         </div>
 
         <div className="rounded-2xl border border-orange-100 bg-white/90 p-6 shadow-xl shadow-orange-900/5 backdrop-blur sm:p-7">
+          <div className="mb-5 grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-1">
+            {(
+              [
+                ["admin", "Адміністратор"],
+                ["token", "Токен проєкту"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMode(value)}
+                className={cn(
+                  "h-8 rounded-md text-sm font-medium text-stone-500 transition-colors hover:text-stone-800",
+                  mode === value && "bg-white text-stone-900 shadow-sm",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <form
             method="post"
             action="/login"
@@ -117,49 +163,75 @@ function LoginPage() {
               </div>
             ) : null}
 
-            <div className="space-y-2">
-              <Label htmlFor="login" className="text-stone-700">
-                Логін
-              </Label>
-              <div className="relative">
-                <User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
-                <Input
-                  id="login"
-                  name="login"
-                  autoComplete="username"
-                  required
-                  autoFocus
-                  placeholder="admin"
-                  className="h-10 pl-9"
-                />
+            {mode === "token" ? (
+              <div className="space-y-2">
+                <Label htmlFor="token" className="text-stone-700">
+                  Токен проєкту
+                </Label>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+                  <Input
+                    id="token"
+                    name="token"
+                    type="password"
+                    autoComplete="off"
+                    required
+                    autoFocus
+                    placeholder="pt_…"
+                    className="h-10 pl-9 font-mono"
+                  />
+                </div>
+                <p className="text-xs text-stone-500">
+                  Токен видає адміністратор; з ним видно лише ваш проєкт.
+                </p>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="login" className="text-stone-700">
+                    Логін
+                  </Label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+                    <Input
+                      id="login"
+                      name="login"
+                      autoComplete="username"
+                      required
+                      autoFocus
+                      placeholder="admin"
+                      className="h-10 pl-9"
+                    />
+                  </div>
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-stone-700">
-                Пароль
-              </Label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
-                <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  required
-                  placeholder="••••••••"
-                  className="h-10 pr-10 pl-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Сховати пароль" : "Показати пароль"}
-                  className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-600"
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password" className="text-stone-700">
+                    Пароль
+                  </Label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      placeholder="••••••••"
+                      className="h-10 pr-10 pl-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Сховати пароль" : "Показати пароль"}
+                      className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-600"
+                    >
+                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
 
             <Button type="submit" className="h-10 w-full" disabled={submitting}>
               {submitting ? <Loader2 className="animate-spin" /> : null}
@@ -187,9 +259,6 @@ function Splash({ onEnter }: { onEnter: () => void }) {
 
       <span className="relative flex animate-in flex-col items-center text-center duration-700 fade-in zoom-in-95">
         <LogoMark size="lg" />
-        <span className="mt-7 text-5xl font-semibold tracking-tight text-stone-900 sm:text-6xl">
-          shessemu hub
-        </span>
       </span>
 
       <span className="absolute bottom-12 animate-pulse text-sm font-medium text-stone-500">

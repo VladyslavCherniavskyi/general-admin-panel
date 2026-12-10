@@ -111,24 +111,10 @@ function PanelBody({ projectId, orderId }: { projectId: string; orderId: string 
     );
   }
 
-  return (
-    <Details
-      data={query.data}
-      refreshing={query.isFetching}
-      onRefresh={() => void query.refetch()}
-    />
-  );
+  return <Details data={query.data} />;
 }
 
-function Details({
-  data,
-  refreshing,
-  onRefresh,
-}: {
-  data: OrderDetailResult;
-  refreshing: boolean;
-  onRefresh: () => void;
-}) {
+function Details({ data }: { data: OrderDetailResult }) {
   const { order, project } = data;
   const status = data.statuses.find((s) => s.id === order.status);
   const statusLabel = (id: string) => data.statuses.find((s) => s.id === id);
@@ -163,7 +149,6 @@ function Details({
             <div className="font-mono text-xs text-muted-foreground">ID {order.customer.id}</div>
           </Info>
           <Info label="Створено">{formatDateTime(order.createdAt)}</Info>
-          <Info label="Оплачено">{order.paidAt ? formatDateTime(order.paidAt) : "—"}</Info>
           <div className="col-span-2 flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs">
             <Link
               to="/orders"
@@ -172,14 +157,6 @@ function Details({
             >
               Усі замовлення клієнта
             </Link>
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="ml-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-            >
-              <RefreshCw className={cn("size-3", refreshing && "animate-spin")} />
-              Оновити
-            </button>
           </div>
         </section>
 

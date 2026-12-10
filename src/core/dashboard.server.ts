@@ -1,9 +1,10 @@
 // Метрики для дашбордів. Лише сервер: адаптери викликаються з ключами з env,
 // а в браузер повертаються тільки готові цифри й безпечні тексти помилок.
-import { getProjectsConfig, type ProjectConfigResult } from "./env.server";
+import type { ProjectConfigResult } from "./env.server";
 import { toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import type { DateRange, ProjectDashboard, ProjectMetricsResult } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 const RECENT_ORDERS_LIMIT = 10;
 
@@ -47,7 +48,7 @@ async function loadMetrics(
 
 /** Метрики всіх проєктів паралельно; недоступний проєкт повертається з текстом помилки. */
 export async function getDashboard(range: DateRange): Promise<ProjectMetricsResult[]> {
-  const projects = getProjectsConfig();
+  const projects = getVisibleProjectsConfig();
   const results = await Promise.allSettled(projects.map((p) => loadMetrics(p, range)));
   return results.map((result, i) =>
     result.status === "fulfilled"
@@ -66,7 +67,7 @@ export async function getProjectDashboard(
   projectId: string,
   range: DateRange,
 ): Promise<ProjectDashboard | null> {
-  const project = getProjectsConfig().find((p) => (p.ok ? p.config.id : p.id) === projectId);
+  const project = getVisibleProjectsConfig().find((p) => (p.ok ? p.config.id : p.id) === projectId);
   if (!project) return null;
 
   if (!project.ok) {

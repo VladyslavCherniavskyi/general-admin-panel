@@ -51,7 +51,7 @@ import { cn } from "@/lib/utils";
 import { sendBroadcast } from "@/server-fns/broadcasts";
 
 export const Route = createFileRoute("/broadcasts")({
-  head: () => ({ meta: [{ title: "Розсилка — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Розсилка" }] }),
   component: BroadcastsPage,
 });
 
@@ -342,7 +342,7 @@ function BroadcastsPage() {
 
           <aside className="lg:sticky lg:top-4 lg:self-start">
             <Preview
-              botName="shessemu hub bot"
+              botName="Бот проєкту"
               text={text}
               button={withButton && buttonText.trim() ? buttonText.trim() : null}
             />

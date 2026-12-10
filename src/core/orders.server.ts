@@ -2,7 +2,7 @@
 // Лише сервер — адаптери викликаються з ключами з env.
 import { z } from "zod";
 
-import { getProjectsConfig, type ProjectConfig } from "./env.server";
+import type { ProjectConfig } from "./env.server";
 import { AdapterError, toSafeMessage } from "./errors";
 import { createAdapterContext, withTimeout } from "./http.server";
 import type {
@@ -12,6 +12,7 @@ import type {
   OrdersProjectMeta,
   OrdersQuery,
 } from "./types";
+import { getVisibleProjectsConfig } from "./scope.server";
 
 export type MergedOrdersQuery = Omit<OrdersQuery, "cursor"> & {
   /** Обмежити проєктами; порожньо — усі. */
@@ -80,7 +81,7 @@ type ProjectPage = {
 const byNewest = (a: MergedOrder, b: MergedOrder) => b.createdAt.localeCompare(a.createdAt);
 
 export async function listMergedOrders(q: MergedOrdersQuery): Promise<MergedOrdersPage> {
-  const all = getProjectsConfig();
+  const all = getVisibleProjectsConfig();
   const selected = q.projects?.length
     ? all.filter((p) => q.projects?.includes(p.ok ? p.config.id : p.id))
     : all;
@@ -169,7 +170,7 @@ export async function listMergedOrders(q: MergedOrdersQuery): Promise<MergedOrde
 
 /** Продукти й статуси кожного проєкту — для фільтрів. Без запитів до API. */
 export function getOrdersMeta(): OrdersProjectMeta[] {
-  return getProjectsConfig().map((p) =>
+  return getVisibleProjectsConfig().map((p) =>
     p.ok
       ? {
           id: p.config.id,

@@ -3,13 +3,15 @@ import { Globe, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 
 import { AdminLayout } from "@/components/AdminLayout";
+import { GenerationCostSection } from "@/components/settings/GenerationCostSection";
 import { ManagersSection } from "@/components/settings/ManagersSection";
 import { Button } from "@/components/ui/button";
 import { getStoredTheme, setStoredTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { useViewer } from "@/lib/viewer";
 
 export const Route = createFileRoute("/settings")({
-  head: () => ({ meta: [{ title: "Налаштування — shessemu hub" }] }),
+  head: () => ({ meta: [{ title: "Налаштування" }] }),
   component: SettingsPage,
 });
 
@@ -19,6 +21,7 @@ const THEMES: { value: Theme; label: string; icon: ComponentType<{ className?: s
 ];
 
 function SettingsPage() {
+  const viewer = useViewer();
   const [theme, setTheme] = useState<Theme>("light");
   useEffect(() => setTheme(getStoredTheme()), []);
 
@@ -30,12 +33,7 @@ function SettingsPage() {
   return (
     <AdminLayout title="Налаштування">
       <div className="mx-auto max-w-3xl space-y-5">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Налаштування</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Вигляд адмінки та довідка про її конфігурацію
-          </p>
-        </div>
+        <h2 className="text-2xl font-semibold tracking-tight">Налаштування</h2>
 
         <Section title="Інтерфейс" description="Зберігається лише в цьому браузері">
           <Row label="Тема">
@@ -60,6 +58,8 @@ function SettingsPage() {
 
         <ManagersSection />
 
+        <GenerationCostSection />
+
         <Section title="Регіональні" description="Однакові для всіх, задані в коді">
           <Row label="Мова" icon={Globe}>
             <Value>Українська</Value>
@@ -73,11 +73,17 @@ function SettingsPage() {
           <Row label="Сесія" icon={ShieldCheck}>
             <Value>Діє 7 днів після входу</Value>
           </Row>
-          <Row label="Пароль">
-            <Value>
-              Змінюється командою <code className="rounded bg-muted px-1">npm run set-admin</code>
-            </Value>
-          </Row>
+          {viewer?.role === "project" ? (
+            <Row label="Вхід">
+              <Value>За токеном проєкту «{viewer.projectName}»</Value>
+            </Row>
+          ) : (
+            <Row label="Пароль">
+              <Value>
+                Змінюється командою <code className="rounded bg-muted px-1">npm run set-admin</code>
+              </Value>
+            </Row>
+          )}
           <div className="pt-1">
             <form method="post" action="/logout">
               <Button type="submit" variant="outline" size="sm">

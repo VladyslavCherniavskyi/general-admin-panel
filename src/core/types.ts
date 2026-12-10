@@ -164,6 +164,27 @@ export type Customer = {
   firstOrderAt: string | null;
   /** ISO 8601; `null` — ще нічого не замовляв. */
   lastOrderAt: string | null;
+  /** Баланс клієнта в генераціях; відсутній — адаптер проєкту баланс не підтримує. */
+  balance?: number;
+};
+
+/** Операція з балансом клієнта (у генераціях): нарахування (amount > 0) або списання (amount < 0). */
+export type BalanceOperation = {
+  id: string;
+  /** ISO 8601 */
+  at: string;
+  amount: number;
+  /** Баланс після операції. */
+  balanceAfter: number;
+  comment: string;
+  /** Хто змінив: логін адміністратора, «Токен проєкту» або «Система». */
+  author: string;
+};
+
+export type CustomerBalance = {
+  balance: number;
+  /** Від нових до старих. */
+  history: BalanceOperation[];
 };
 
 export type ProjectCustomer = Customer & { projectId: string };
